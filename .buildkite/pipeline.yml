@@ -1,78 +1,17 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/buildkite/pipeline-schema/main/schema.json
 ---
 
-# Variables used in this pipeline (IMAGE_ID, CI_TOOLKIT) are defined in
-# `.buildkite/shared-pipeline-vars`, which is `source`'d before calling
-# `buildkite-agent pipeline upload`.
-
-env:
-  IMAGE_ID: $IMAGE_ID
+# Validation only: runs the Android release lane, minus the Play upload, on
+# `android-staging` against the Android AMI from Automattic/buildkite-ci#1142.
 
 steps:
-  # ---------------------------------------------------------------------------
-  # 📺 Apple (tvOS) — apple/
-  # Runs on the macOS fleet; uses Fastlane/Xcode under apple/.
-  # ---------------------------------------------------------------------------
-  - group: ":apple: Apple (tvOS)"
-    key: "apple"
-    steps:
-      - label: "📺 Build and Test"
-        key: "apple-build-and-test"
-        command: ".buildkite/commands/apple/build-and-test.sh"
-        agents:
-          queue: mac
-        plugins: [$CI_TOOLKIT]
-        # Publish this step's result as a commit status on GitHub (the check that
-        # shows up on commits and PRs). Keep the context string stable — branch
-        # protection may reference it.
-        notify:
-          - github_commit_status:
-              context: "tvOS Build and Test"
+  - label: ":mag: Image guard · Rubies · SDK"
+    command: .buildkite/commands/android/validate-ami.sh
+    agents:
+      queue: android-staging
 
-      - block: "🚀 Release to TestFlight?"
-        key: "apple-release-gate"
-        depends_on: "apple-build-and-test"
-        branches: "trunk"
-
-      - label: "🚀 TestFlight Internal Release"
-        command: ".buildkite/commands/apple/build-and-upload-to-testflight.sh"
-        agents:
-          queue: mac
-        plugins: [$CI_TOOLKIT]
-        depends_on: "apple-release-gate"
-        branches: "trunk"
-
-  # ---------------------------------------------------------------------------
-  # 🤖 Android (Google TV) — android/
-  # Runs shared Android unit tests and assembles the debug APK with Gradle. Needs a
-  # Linux agent with the Android SDK — Gradle does not need the macOS fleet. If
-  # your Buildkite doesn't have an `android` queue yet, point this at one that
-  # has the SDK (e.g. `queue: mac`) until it does.
-  # ---------------------------------------------------------------------------
-  - group: ":android: Android (Google TV)"
-    key: "android"
-    steps:
-      - label: "🤖 Build and Test"
-        key: "android-build-and-test"
-        command: ".buildkite/commands/android/build-and-test.sh"
-        agents:
-          queue: android
-        notify:
-          - github_commit_status:
-              context: "Google TV Build and Test"
-
-      # Artifacts land in the build's Artifacts tab: .aab for Play, .apk for
-      # sideloading. $CI_TOOLKIT provisions the upload-key + Play secrets.
-      - block: "📦 Release to Google Play internal?"
-        key: "android-release-gate"
-        depends_on: "android-build-and-test"
-        branches: "trunk"
-
-      - label: "📦 Google Play Internal Release"
-        key: "android-release"
-        command: ".buildkite/commands/android/build-and-upload-release.sh"
-        agents:
-          queue: android
-        plugins: [$CI_TOOLKIT]
-        depends_on: "android-release-gate"
-        branches: "trunk"
+  - label: ":package: Google Play release lane, without the upload"
+    command: .buildkite/commands/android/validate-release-lane.sh
+    agents:
+      queue: android-staging
+    plugins: [$CI_TOOLKIT]
